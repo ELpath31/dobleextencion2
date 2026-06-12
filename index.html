@@ -1,0 +1,843 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+
+<title>Conversor de Doble Extensión</title>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jszip/3.10.1/jszip.min.js"></script>
+
+<style>
+
+*{
+    margin:0;
+    padding:0;
+    box-sizing:border-box;
+    font-family:Segoe UI,sans-serif;
+}
+
+body{
+    min-height:100vh;
+    background:linear-gradient(135deg,#0f172a,#1e293b,#334155);
+    display:flex;
+    justify-content:center;
+    align-items:center;
+    padding:20px;
+}
+
+.container{
+    width:100%;
+    max-width:900px;
+    background:rgba(255,255,255,.08);
+    backdrop-filter:blur(15px);
+    border-radius:20px;
+    padding:30px;
+    box-shadow:0 10px 40px rgba(0,0,0,.4);
+    color:white;
+}
+
+h1{
+    text-align:center;
+    margin-bottom:10px;
+}
+
+.subtitulo{
+    text-align:center;
+    color:#cbd5e1;
+    margin-bottom:25px;
+}
+
+.dropzone{
+    border:3px dashed #60a5fa;
+    border-radius:15px;
+    padding:40px;
+    text-align:center;
+    cursor:pointer;
+    transition:.3s;
+}
+
+.dropzone:hover{
+    background:rgba(255,255,255,.05);
+}
+
+.dropzone.dragover{
+    border-color:#22c55e;
+    background:rgba(34,197,94,.15);
+}
+
+input[type=file]{
+    display:none;
+}
+
+.btn{
+    margin-top:20px;
+    width:100%;
+    border:none;
+    background:#2563eb;
+    color:white;
+    padding:15px;
+    border-radius:10px;
+    font-size:16px;
+    cursor:pointer;
+    transition:.3s;
+}
+
+.btn:hover{
+    background:#1d4ed8;
+}
+
+.btn:disabled{
+    opacity:.6;
+    cursor:not-allowed;
+}
+
+.lista{
+    margin-top:25px;
+    max-height:300px;
+    overflow:auto;
+}
+
+.archivo{
+    background:rgba(255,255,255,.05);
+    border-radius:10px;
+    padding:12px;
+    margin-bottom:10px;
+}
+
+.original{
+    color:#fca5a5;
+}
+
+.convertido{
+    color:#86efac;
+}
+
+.sin-cambio{
+    color:#94a3b8;
+}
+
+.doble-ext{
+    font-size:13px;
+    color:#fbbf24;
+    margin-top:4px;
+}
+
+.tipo-detectado{
+    font-size:13px;
+    color:#93c5fd;
+    margin-top:4px;
+}
+
+.info{
+    margin-top:15px;
+    text-align:center;
+    color:#cbd5e1;
+}
+
+</style>
+</head>
+<body>
+
+<div class="container">
+
+    <h1>📂 Conversor de Doble Extensión</h1>
+
+    <p class="subtitulo">
+        Detecta el tipo real del archivo y corrige la extensión solo si está mal o tiene doble extensión.
+    </p>
+
+    <div class="dropzone" id="dropzone">
+        <h2>📁 Arrastra tus archivos aquí</h2>
+        <br>
+        <p>o haz clic para seleccionarlos</p>
+    </div>
+
+    <input type="file" id="fileInput" multiple>
+
+    <button class="btn" id="btnConvertir" onclick="convertir()">
+        🚀 Corregir y Descargar ZIP
+    </button>
+
+    <div class="info" id="info"></div>
+
+    <div class="lista" id="lista"></div>
+
+</div>
+
+<script>
+
+const dropzone = document.getElementById("dropzone");
+const fileInput = document.getElementById("fileInput");
+const lista = document.getElementById("lista");
+const info = document.getElementById("info");
+const btnConvertir = document.getElementById("btnConvertir");
+
+let archivosSeleccionados = [];
+
+dropzone.addEventListener("click",()=>{
+    fileInput.click();
+});
+
+fileInput.addEventListener("change",(e)=>{
+    archivosSeleccionados = [...e.target.files];
+    mostrarArchivos();
+    fileInput.value = "";
+});
+
+dropzone.addEventListener("dragover",(e)=>{
+    e.preventDefault();
+    dropzone.classList.add("dragover");
+});
+
+dropzone.addEventListener("dragleave",()=>{
+    dropzone.classList.remove("dragover");
+});
+
+dropzone.addEventListener("drop",(e)=>{
+    e.preventDefault();
+    dropzone.classList.remove("dragover");
+
+    archivosSeleccionados = [...e.dataTransfer.files];
+
+    mostrarArchivos();
+});
+
+const EXTENSIONES_BASURA = [
+    "enc", "encrypted", "encrypt", "encryption",
+    "locked", "lock", "locky", "locking",
+    "crypt", "crypto", "crypted", "cryptolocker", "cerber", "dharma",
+    "tmp", "temp", "temporary", "bak", "backup", "old", "orig", "original",
+    "unknown", "file", "data", "dat", "bin", "binary",
+    "download", "part", "crdownload", "partial", "downloading",
+    "docxllll", "dllll", "xxxx", "zzz", "aaa", "abc", "xyz",
+    "fake", "virus", "malware", "ransom", "pay", "recover", "recovery",
+    "ecc", "ezz", "exx", "vvv", "micro", "wallet", "onion",
+    "scr", "com", "bat", "cmd", "vbs", "js", "jar",
+    "1", "2", "3", "copy", "copia", "new", "nuevo"
+];
+
+const EXTENSIONES_EQUIVALENTES = {
+    pdf:  ["pdf"],
+    xlsx: ["xlsx", "xlsm", "xltx", "xltm"],
+    xls:  ["xls", "xlt"],
+    docx: ["docx", "docm", "dotx", "dotm"],
+    doc:  ["doc", "dot", "rtf"],
+    pptx: ["pptx", "pptm", "potx", "potm"],
+    ppt:  ["ppt", "pot"],
+    png:  ["png"],
+    jpg:  ["jpg", "jpeg", "jpe"],
+    gif:  ["gif"],
+    webp: ["webp"],
+    zip:  ["zip", "rar", "7z", "tar", "gz"],
+    txt:  ["txt"],
+    csv:  ["csv"]
+};
+
+const TODAS_EXTENSIONES = new Set(
+    Object.values(EXTENSIONES_EQUIVALENTES).flat()
+);
+
+function esExtensionBasura(ext){
+
+    return EXTENSIONES_BASURA.includes(ext.toLowerCase());
+}
+
+function esExtensionConocida(ext){
+
+    return TODAS_EXTENSIONES.has(ext.toLowerCase());
+}
+
+function pareceExtension(segmento){
+
+    const seg = segmento.toLowerCase();
+
+    return (
+        seg.length >= 1 &&
+        seg.length <= 12 &&
+        /^[a-z0-9]+$/i.test(seg)
+    );
+}
+
+function limpiarDobleExtensionAvanzado(nombre){
+
+    let n = nombre.trim();
+    const original = n;
+    let dobleExtension = false;
+    let patronUsado = "";
+
+    const patrones = [
+        {
+            regex: /^(.*)\.dot\.pdf\s+\w+\.pdf$/i,
+            repl: "$1.pdf",
+            desc: ".dot.pdf + sufijo.pdf"
+        },
+        {
+            regex: /^(.*)\.(docx?|xlsx?|pptx?|dot|doc|xls|ppt)\.pdf$/i,
+            repl: "$1.pdf",
+            desc: "extensión falsa + .pdf"
+        },
+        {
+            regex: /^(.*\.pdf)\s+.+?\.pdf$/i,
+            repl: "$1",
+            desc: ".pdf + texto + .pdf"
+        },
+        {
+            regex: /^(.*)\.pdf\.pdf$/i,
+            repl: "$1.pdf",
+            desc: ".pdf.pdf"
+        },
+        {
+            regex: /^(.*\.(docx?|xlsx?|pptx?))\s+.+?\.(?:docx?|xlsx?|pptx?)$/i,
+            repl: "$1",
+            desc: "doble extensión con texto"
+        },
+        {
+            regex: /^(.*)\.(docx?|xlsx?|pptx?)\.(docx?|xlsx?|pptx?)$/i,
+            repl: (m) => `${m[1]}.${m[2]}`,
+            desc: "doble extensión pegada"
+        }
+    ];
+
+    for(const patron of patrones){
+
+        if(!patron.regex.test(n)){
+            continue;
+        }
+
+        const nuevo = typeof patron.repl === "function"
+            ? n.replace(patron.regex, patron.repl)
+            : n.replace(patron.regex, patron.repl);
+
+        if(nuevo !== n){
+            n = nuevo;
+            dobleExtension = true;
+            patronUsado = patron.desc;
+            break;
+        }
+    }
+
+    if(!dobleExtension){
+
+        const aparicionesPdf = [...n.matchAll(/\.pdf/gi)];
+
+        if(aparicionesPdf.length > 1 && /\.pdf$/i.test(n)){
+
+            const primero = aparicionesPdf[0];
+            n = n.substring(0, primero.index + 4);
+            dobleExtension = true;
+            patronUsado = "múltiples .pdf en el nombre";
+        }
+    }
+
+    if(!dobleExtension){
+
+        for(const ext of ["docx", "xlsx", "pptx", "doc", "xls", "ppt"]){
+
+            const regex = new RegExp(`^(.*\\.${ext})\\s+.+?\\.${ext}$`, "i");
+
+            if(regex.test(n)){
+                n = n.replace(regex, "$1");
+                dobleExtension = true;
+                patronUsado = `.${ext} duplicado con texto`;
+                break;
+            }
+        }
+    }
+
+    return {
+        nombre: n,
+        dobleExtension,
+        patronUsado,
+        original
+    };
+}
+
+function parsearNombre(nombre){
+
+    const original = nombre.trim();
+    const partes = original.split(".");
+
+    if(partes.length < 2){
+        return {
+            base: original,
+            extensiones: [],
+            dobleExtension: false
+        };
+    }
+
+    const extensiones = [];
+    let i = partes.length - 1;
+
+    while(i >= 1){
+
+        const seg = partes[i];
+        const segMin = seg.toLowerCase();
+
+        if(!pareceExtension(seg)){
+            break;
+        }
+
+        if(extensiones.length === 0){
+            extensiones.unshift(seg);
+            i--;
+            continue;
+        }
+
+        const debajo = extensiones[0].toLowerCase();
+        const actualClara =
+            esExtensionBasura(segMin) ||
+            esExtensionConocida(segMin);
+
+        if(actualClara){
+            extensiones.unshift(seg);
+            i--;
+            continue;
+        }
+
+        if(esExtensionBasura(debajo)){
+            extensiones.unshift(seg);
+            i--;
+            continue;
+        }
+
+        if(
+            extensiones.length === 1 &&
+            esExtensionConocida(debajo) &&
+            !esExtensionConocida(segMin) &&
+            !esExtensionBasura(segMin)
+        ){
+            extensiones.unshift(seg);
+            i--;
+            continue;
+        }
+
+        break;
+    }
+
+    const base = partes.slice(0, partes.length - extensiones.length).join(".");
+    const dobleExtension = detectarDobleExtension(extensiones);
+
+    return { base, extensiones, dobleExtension, partes };
+}
+
+function detectarDobleExtension(extensiones){
+
+    if(extensiones.length > 1){
+        return true;
+    }
+
+    if(extensiones.length === 1){
+        return esExtensionBasura(extensiones[0]);
+    }
+
+    return false;
+}
+
+function extensionRealEnNombre(extensiones){
+
+    for(let i = extensiones.length - 1; i >= 0; i--){
+
+        const ext = extensiones[i].toLowerCase();
+
+        if(!esExtensionBasura(ext)){
+            return ext;
+        }
+    }
+
+    for(const seg of extensiones){
+
+        const ext = seg.toLowerCase();
+
+        if(esExtensionConocida(ext)){
+            return ext;
+        }
+    }
+
+    return extensiones.length > 0
+        ? extensiones[extensiones.length - 1].toLowerCase()
+        : "";
+}
+
+function extensionEsValida(tipo, extension){
+
+    const validas = EXTENSIONES_EQUIVALENTES[tipo];
+
+    if(!validas){
+        return extension === tipo;
+    }
+
+    return validas.includes(extension);
+}
+
+function construirNombreLimpio(base, extensionFinal){
+
+    const ext = extensionFinal.toLowerCase();
+    let partes = base.split(".");
+
+    while(partes.length > 1){
+
+        const ultima = partes[partes.length - 1].toLowerCase();
+
+        if(esExtensionConocida(ultima) || esExtensionBasura(ultima)){
+            partes.pop();
+        } else {
+            break;
+        }
+    }
+
+    if(
+        partes.length === 1 &&
+        (esExtensionConocida(partes[0]) || esExtensionBasura(partes[0]))
+    ){
+        partes = ["archivo"];
+    }
+
+    const nombre = partes.join(".") || "archivo";
+    const resultado = `${nombre}.${ext}`;
+
+    const partesFinal = resultado.split(".");
+    const ultima = partesFinal[partesFinal.length - 1].toLowerCase();
+    const penultima = partesFinal[partesFinal.length - 2].toLowerCase();
+
+    if(ultima === penultima){
+        return partesFinal.slice(0, -1).join(".");
+    }
+
+    return resultado;
+}
+
+async function detectarTipoArchivo(buffer, bytes, extensionesNombre){
+
+    const pistas = extensionesNombre
+        .map(e => e.toLowerCase())
+        .filter(e => !esExtensionBasura(e));
+
+    const extensionPista = pistas.length > 0 ? pistas[pistas.length - 1] : "";
+    if(
+        bytes.length >= 4 &&
+        bytes[0] === 0x25 &&
+        bytes[1] === 0x50 &&
+        bytes[2] === 0x44 &&
+        bytes[3] === 0x46
+    ){
+        return "pdf";
+    }
+
+    if(
+        bytes.length >= 8 &&
+        bytes[0] === 0xD0 &&
+        bytes[1] === 0xCF &&
+        bytes[2] === 0x11 &&
+        bytes[3] === 0xE0
+    ){
+        if(["xls", "xlt"].includes(extensionPista)) return "xls";
+        if(["doc", "dot"].includes(extensionPista)) return "doc";
+        if(["ppt", "pot"].includes(extensionPista)) return "ppt";
+        return null;
+    }
+
+    if(bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4B){
+
+        try{
+
+            const zipInterno = await JSZip.loadAsync(buffer);
+
+            if(zipInterno.file("xl/workbook.xml")) return "xlsx";
+            if(zipInterno.file("word/document.xml")) return "docx";
+            if(zipInterno.file("ppt/presentation.xml")) return "pptx";
+
+            return "zip";
+
+        } catch {
+            return "zip";
+        }
+    }
+
+    if(
+        bytes.length >= 8 &&
+        bytes[0] === 0x89 &&
+        bytes[1] === 0x50 &&
+        bytes[2] === 0x4E &&
+        bytes[3] === 0x47
+    ){
+        return "png";
+    }
+
+    if(bytes.length >= 3 && bytes[0] === 0xFF && bytes[1] === 0xD8 && bytes[2] === 0xFF){
+        return "jpg";
+    }
+
+    if(
+        bytes.length >= 6 &&
+        bytes[0] === 0x47 &&
+        bytes[1] === 0x49 &&
+        bytes[2] === 0x46
+    ){
+        return "gif";
+    }
+
+    if(
+        bytes.length >= 12 &&
+        bytes[8] === 0x57 &&
+        bytes[9] === 0x45 &&
+        bytes[10] === 0x42 &&
+        bytes[11] === 0x50
+    ){
+        return "webp";
+    }
+
+    return null;
+}
+
+function resolverNombre(nombreOriginal, tipoDetectado){
+
+    const original = nombreOriginal.trim();
+    const preLimpieza = limpiarDobleExtensionAvanzado(original);
+    const nombreAnalizar = preLimpieza.nombre;
+    const { base, extensiones, dobleExtension } = parsearNombre(nombreAnalizar);
+    const dobleExtensionFinal = dobleExtension || preLimpieza.dobleExtension;
+    const extensionEnNombre = extensionRealEnNombre(extensiones);
+
+    const cadenaExtensiones = preLimpieza.dobleExtension
+        ? preLimpieza.patronUsado
+        : extensiones.map(e => e.toLowerCase()).join(" → ");
+
+    if(preLimpieza.dobleExtension){
+
+        let nombreFinal = nombreAnalizar;
+
+        if(tipoDetectado){
+
+            const punto = nombreAnalizar.lastIndexOf(".");
+            const soloBase = punto > 0
+                ? nombreAnalizar.substring(0, punto)
+                : nombreAnalizar;
+
+            nombreFinal = construirNombreLimpio(soloBase, tipoDetectado);
+        }
+
+        return {
+            nombreFinal,
+            corregido: nombreFinal !== original,
+            dobleExtension: true,
+            tipoDetectado,
+            cadenaExtensiones,
+            motivo: `Doble extensión detectada (${cadenaExtensiones})`
+        };
+    }
+
+    if(!tipoDetectado){
+
+        if(dobleExtensionFinal){
+
+            const nombreLimpio = extensionEnNombre && !esExtensionBasura(extensionEnNombre)
+                ? construirNombreLimpio(base, extensionEnNombre)
+                : base || "archivo";
+
+            return {
+                nombreFinal: nombreLimpio,
+                corregido: nombreLimpio !== original,
+                dobleExtension: true,
+                tipoDetectado: null,
+                cadenaExtensiones,
+                motivo: `Doble extensión detectada (${cadenaExtensiones})`
+            };
+        }
+
+        return {
+            nombreFinal: original,
+            corregido: false,
+            dobleExtension: false,
+            tipoDetectado: null,
+            cadenaExtensiones,
+            motivo: "Una sola extensión — tipo no identificado"
+        };
+    }
+
+    const extensionCorrecta = tipoDetectado;
+    const nombreCorrecto = construirNombreLimpio(base, extensionCorrecta);
+    const extensionCoincide = extensionEsValida(tipoDetectado, extensionEnNombre);
+
+    if(!dobleExtensionFinal && extensionCoincide && original.toLowerCase() === nombreCorrecto.toLowerCase()){
+
+        return {
+            nombreFinal: original,
+            corregido: false,
+            dobleExtension: false,
+            tipoDetectado,
+            cadenaExtensiones,
+            motivo: `Correcto — es ${tipoDetectado.toUpperCase()} con una sola extensión`
+        };
+    }
+
+    let motivo = "";
+
+    if(dobleExtensionFinal){
+        motivo = `Doble extensión (${cadenaExtensiones}) → .${extensionCorrecta}`;
+    } else if(!extensionCoincide){
+        motivo = `Extensión incorrecta (.${extensionEnNombre || "ninguna"}) → .${extensionCorrecta}`;
+    } else {
+        motivo = `Normalizado a .${extensionCorrecta}`;
+    }
+
+    return {
+        nombreFinal: nombreCorrecto,
+        corregido: nombreCorrecto !== original,
+        dobleExtension: dobleExtensionFinal,
+        tipoDetectado,
+        cadenaExtensiones,
+        motivo
+    };
+}
+
+function nombreUnicoEnZip(nombre, usados){
+
+    if(!usados.has(nombre)){
+        usados.add(nombre);
+        return nombre;
+    }
+
+    const punto = nombre.lastIndexOf(".");
+    const base = punto > 0 ? nombre.slice(0, punto) : nombre;
+    const ext = punto > 0 ? nombre.slice(punto) : "";
+
+    let contador = 1;
+    let candidato = "";
+
+    do {
+        candidato = `${base}_${contador}${ext}`;
+        contador++;
+    } while(usados.has(candidato));
+
+    usados.add(candidato);
+    return candidato;
+}
+
+async function analizarArchivo(archivo){
+
+    const buffer = await archivo.arrayBuffer();
+    const bytes = new Uint8Array(buffer);
+    const preLimpieza = limpiarDobleExtensionAvanzado(archivo.name);
+    const { extensiones } = parsearNombre(preLimpieza.nombre);
+    const tipoDetectado = await detectarTipoArchivo(buffer, bytes, extensiones);
+    const resultado = resolverNombre(archivo.name, tipoDetectado);
+
+    return { buffer, ...resultado };
+}
+
+function escaparHtml(texto){
+
+    return String(texto)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;");
+}
+
+function renderizarArchivo(file, resultado){
+
+    const div = document.createElement("div");
+    div.className = "archivo";
+
+    const icono = resultado.corregido ? "✅" : "✔️";
+    const clase = resultado.corregido ? "convertido" : "sin-cambio";
+    const tipo = resultado.tipoDetectado
+        ? `Tipo real: ${resultado.tipoDetectado.toUpperCase()}`
+        : "Tipo real: no identificado";
+
+    const alertaDoble = resultado.dobleExtension
+        ? `<div class="doble-ext">⚠️ Doble extensión: ${escaparHtml(resultado.cadenaExtensiones)}</div>`
+        : "";
+
+    div.innerHTML = `
+        <div class="original">📄 ${escaparHtml(file.name)}</div>
+        ${alertaDoble}
+        <div class="${clase}">${icono} ${escaparHtml(resultado.nombreFinal)}</div>
+        <div class="tipo-detectado">${tipo} — ${escaparHtml(resultado.motivo)}</div>
+    `;
+
+    lista.appendChild(div);
+}
+
+async function mostrarArchivos(){
+
+    lista.innerHTML = "";
+    info.innerHTML = "🔍 Analizando archivos...";
+
+    let corregidos = 0;
+    let dobles = 0;
+
+    for(const file of archivosSeleccionados){
+
+        const resultado = await analizarArchivo(file);
+        renderizarArchivo(file, resultado);
+
+        if(resultado.corregido) corregidos++;
+        if(resultado.dobleExtension) dobles++;
+    }
+
+    info.innerHTML =
+        `${archivosSeleccionados.length} archivos — ${dobles} con doble extensión — ${corregidos} a corregir`;
+}
+
+async function convertir(){
+
+    if(archivosSeleccionados.length === 0){
+        alert("Selecciona archivos primero");
+        return;
+    }
+
+    btnConvertir.disabled = true;
+    info.innerHTML = "⏳ Analizando archivos...";
+
+    try{
+
+        const zip = new JSZip();
+        const nombresUsados = new Set();
+        let corregidos = 0;
+        let sinCambios = 0;
+
+        for(const archivo of archivosSeleccionados){
+
+            const { buffer, nombreFinal, corregido } =
+                await analizarArchivo(archivo);
+
+            const nombreZip = nombreUnicoEnZip(nombreFinal, nombresUsados);
+
+            zip.file(nombreZip, buffer);
+
+            if(corregido) corregidos++;
+            else sinCambios++;
+        }
+
+        info.innerHTML = "📦 Generando ZIP...";
+
+        const contenidoZip = await zip.generateAsync({ type: "blob" });
+
+        const enlace = document.createElement("a");
+        const url = URL.createObjectURL(contenidoZip);
+
+        enlace.href = url;
+        enlace.download = "ARCHIVOS_RECUPERADOS.zip";
+        enlace.click();
+
+        URL.revokeObjectURL(url);
+
+        info.innerHTML =
+            `✅ ${corregidos} corregidos, ${sinCambios} sin cambios`;
+
+    } catch(error){
+
+        info.innerHTML = "❌ Error al procesar los archivos";
+        console.error(error);
+
+    } finally {
+
+        btnConvertir.disabled = false;
+    }
+}
+
+</script>
+</body>
+</html>
